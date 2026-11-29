@@ -69,6 +69,61 @@ plugin version changes. Use the same pinned configuration and commands locally
 and in CI. The `shared` plugin currently enables its registered analyzers as
 a group; individual analyzers cannot be selected separately through it.
 
+## Forbid comments and README files
+
+The separate `nodocs` plugin (not part of `shared`, so enabling `shared` never
+turns it on) fails any comment in checked Go code and any README file in the
+repository, with a plain-words message. Enable it next to `shared`:
+
+```yaml
+linters:
+  enable:
+    - nodocs
+  settings:
+    custom:
+      nodocs:
+        type: module
+```
+
+It contains two analyzers, `nocomment` and `noreadme`, importable directly like
+the others.
+
+`nocomment` reports each line comment, block comment and doc comment, once per
+unbroken run of comment lines, with its line numbers. Only text that tools read
+is exempt:
+
+- `//go:` directives (`go:build`, `go:generate`, `go:embed`, `go:noinline`, `go:linkname` and the rest)
+- legacy `// +build` constraints
+- `//line` and `/*line` directives, and cgo `//export`
+- lint suppressions and directives: `//nolint` (no space after `//`), `//lint:`, `//revive:`, `#nosec`
+- the cgo preamble comment directly before `import "C"`
+- `// Output:` and `// Unordered output:` comments inside `Example` functions in `_test.go` files
+- every comment in a generated file (`// Code generated ... DO NOT EDIT.` before the package clause)
+
+Approved comments: a human-written comment is allowed only when it carries the
+marker `skip-lint:` followed by a link to the comment in which the user
+approved it, for example:
+
+```go
+// skip-lint: https://github.com/OWNER/REPO/issues/44#issuecomment-7263708258
+// The vendor requires this exact value; no name or test can say so.
+```
+
+The link must be a GitHub issue or pull request comment (`#issuecomment-N`,
+`#pullrequestreview-N` or `#discussion_rN`). The marker may sit on any line of
+the comment group, or on a trailing or block comment. The analyzer checks the
+form of the link only, offline; the approval itself is verified by opening the
+link. A comment with no marker, or a marker with no link, fails and the message
+says the comment needs the user's explicit approval.
+
+`noreadme` reports every file named `README` or `README.<anything>`, in any case
+and any folder of the repository (the directory holding `.git`, else the Go
+module root), except under `.git`, `node_modules` and `vendor`. It reports once
+per run, on the first Go package analyzed, listing every README path, because
+golangci-lint drops findings that point at non-Go files. golangci-lint caches
+results per Go package, so a README added without any Go change may not be seen
+until `golangci-lint cache clean` or a fresh CI checkout.
+
 ## Use with other Go analysis tools
 
 Go tools that support `golang.org/x/tools/go/analysis` can import an analyzer

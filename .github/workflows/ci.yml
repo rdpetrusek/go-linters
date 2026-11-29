@@ -40,6 +40,26 @@ jobs:
           cat lint.log
           grep -q 'TODO comment must name an owner' lint.log
           grep -q 'interface Worker has 1 concrete implementations' lint.log
+          nodocs="$RUNNER_TEMP/nodocs"
+          mkdir -p "$nodocs/docs"
+          cd "$nodocs"
+          git init -q
+          printf 'module example.com/nodocs\n\ngo 1.24\n' > go.mod
+          printf '//go:build !never\n\npackage nodocs\n\n// says things\nfunc Example() {}\n\n//go:noinline\nfunc Kept() {}\n' > main.go
+          printf 'notes\n' > README.md
+          printf 'notes\n' > docs/readme.txt
+          printf 'version: v2.7.2\nplugins:\n  - module: github.com/rdpetrusek/go-linters\n    import: github.com/rdpetrusek/go-linters/plugin\n    version: %s\n' "$revision" > .custom-gcl.yml
+          printf 'version: "2"\nlinters:\n  default: none\n  enable:\n    - nodocs\n  settings:\n    custom:\n      nodocs:\n        type: module\n' > .golangci.yml
+          golangci-lint custom
+          if ./custom-gcl run ./... > lint.log 2>&1; then
+            cat lint.log
+            exit 1
+          fi
+          cat lint.log
+          grep -q 'comment at line 5 is not allowed' lint.log
+          grep -q 'README files are not allowed.*README.md, docs/readme.txt' lint.log
+          test "$(grep -c 'not allowed' lint.log)" = 2
+          cd "$RUNNER_TEMP/consumer"
           go get "github.com/rdpetrusek/go-linters@${LINTER_REVISION}"
           mkdir -p cmd/check
           printf 'package main\nimport ("github.com/rdpetrusek/go-linters/analyzers/todoowner"; "github.com/rdpetrusek/go-linters/analyzers/multiimpl"; "golang.org/x/tools/go/analysis/multichecker")\nfunc main() { multichecker.Main(todoowner.Analyzer, multiimpl.Analyzer) }\n' > cmd/check/main.go
