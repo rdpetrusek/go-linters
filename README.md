@@ -100,6 +100,22 @@ is exempt:
 - `// Output:` and `// Unordered output:` comments inside `Example` functions in `_test.go` files
 - every comment in a generated file (`// Code generated ... DO NOT EDIT.` before the package clause)
 
+Approved comments: a human-written comment is allowed only when it carries the
+marker `skip-lint:` followed by a link to the comment in which the user
+approved it, for example:
+
+```go
+// skip-lint: https://github.com/OWNER/REPO/issues/44#issuecomment-7263708258
+// The vendor requires this exact value; no name or test can say so.
+```
+
+The link must be a GitHub issue or pull request comment (`#issuecomment-N`,
+`#pullrequestreview-N` or `#discussion_rN`). The marker may sit on any line of
+the comment group, or on a trailing or block comment. The analyzer checks the
+form of the link only, offline; the approval itself is verified by opening the
+link. A comment with no marker, or a marker with no link, fails and the message
+says the comment needs the user's explicit approval.
+
 `noreadme` reports every file named `README` or `README.<anything>`, in any case
 and any folder of the repository (the directory holding `.git`, else the Go
 module root), except under `.git`, `node_modules` and `vendor`. It reports once

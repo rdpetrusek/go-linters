@@ -23,6 +23,15 @@ func TestRun(t *testing.T) {
 		{"multi line doc is one finding", "sample.go", "package sample\n\n// a\n// b\n// c\nfunc F() {}\n", []int{3}},
 		{"separate groups are separate findings", "sample.go", "package sample\n\n// a\n\n// b\nfunc F() {}\n", []int{3, 5}},
 		{"text next to a directive still fails", "sample.go", "package sample\n\n// explains\n//go:noinline\nfunc F() {}\n", []int{3}},
+		{"approved marker with link", "sample.go", "package sample\n\n// skip-lint: https://github.com/rdpetrusek/onboarding/issues/44#issuecomment-7263708258\n// The vendor requires this value.\nvar X = 1\n", nil},
+		{"approved trailing marker", "sample.go", "package sample\n\nvar X = 1 // skip-lint: https://github.com/rdpetrusek/onboarding/issues/44#issuecomment-7263708258 vendor value\n", nil},
+		{"approved block marker", "sample.go", "package sample\n\n/* skip-lint: https://github.com/rdpetrusek/onboarding/issues/44#issuecomment-7263708258 why */\nvar X = 1\n", nil},
+		{"approved review comment link", "sample.go", "package sample\n\n// skip-lint: https://github.com/a/b/pull/3#discussion_r12\nvar X = 1\n", nil},
+		{"same text without marker fails", "sample.go", "package sample\n\n// The vendor requires this value.\nvar X = 1\n", []int{3}},
+		{"marker without link fails", "sample.go", "package sample\n\n// skip-lint:\n// The vendor requires this value.\nvar X = 1\n", []int{3}},
+		{"marker with a non approval link fails", "sample.go", "package sample\n\n// skip-lint: https://example.com/ok\nvar X = 1\n", []int{3}},
+		{"marker with a link to an issue not a comment fails", "sample.go", "package sample\n\n// skip-lint: https://github.com/a/b/issues/3\nvar X = 1\n", []int{3}},
+		{"marker in another group does not approve this one", "sample.go", "package sample\n\n// skip-lint: https://github.com/rdpetrusek/onboarding/issues/44#issuecomment-7263708258\n\n// other text\nvar X = 1\n", []int{5}},
 		{"no comments", "sample.go", "package sample\n\nfunc F() {}\n", nil},
 		{"build constraint", "sample.go", "//go:build linux\n\npackage sample\n", nil},
 		{"legacy build constraint", "sample.go", "// +build linux\n\npackage sample\n", nil},
@@ -57,7 +66,7 @@ func TestRun(t *testing.T) {
 			var gotLines []int
 			pass := &analysis.Pass{Fset: fset, Files: []*ast.File{file}, Report: func(d analysis.Diagnostic) {
 				gotLines = append(gotLines, fset.Position(d.Pos).Line)
-				if !strings.Contains(d.Message, "not allowed") || !strings.Contains(d.Message, "line") {
+				if !strings.Contains(d.Message, "not allowed") || !strings.Contains(d.Message, "line") || !strings.Contains(d.Message, "needs the user's explicit approval") {
 					t.Errorf("message %q does not say where and why", d.Message)
 				}
 			}}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"regexp"
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
@@ -41,6 +42,33 @@ func isDirective(text string) bool {
 		}
 	}
 	return false
+}
+
+const marker = "skip-lint:"
+
+var approvalLink = regexp.MustCompile(`^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/(issues|pull)/[0-9]+#(issuecomment-[0-9]+|pullrequestreview-[0-9]+|discussion_r[0-9]+)$`)
+
+func markerFields(text string) ([]string, bool) {
+	body := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(text, "//"), "/*"), "*/"))
+	rest, found := strings.CutPrefix(body, marker)
+	if !found {
+		return nil, false
+	}
+	return strings.Fields(rest), true
+}
+
+func approvalState(group *ast.CommentGroup) (marked, approved bool) {
+	for _, comment := range group.List {
+		fields, found := markerFields(comment.Text)
+		if !found {
+			continue
+		}
+		marked = true
+		if len(fields) > 0 && approvalLink.MatchString(fields[0]) {
+			return true, true
+		}
+	}
+	return marked, false
 }
 
 func commentBody(text string) string {
@@ -92,13 +120,17 @@ func run(pass *analysis.Pass) (any, error) {
 			if exempt[group] {
 				continue
 			}
-			reportRuns(pass, group)
+			marked, approved := approvalState(group)
+			if approved {
+				continue
+			}
+			reportRuns(pass, group, marked)
 		}
 	}
 	return nil, nil
 }
 
-func reportRuns(pass *analysis.Pass, group *ast.CommentGroup) {
+func reportRuns(pass *analysis.Pass, group *ast.CommentGroup, marked bool) {
 	var start, last *ast.Comment
 	flush := func() {
 		if start == nil {
@@ -110,7 +142,11 @@ func reportRuns(pass *analysis.Pass, group *ast.CommentGroup) {
 		if end > first {
 			lines = fmt.Sprintf("lines %d-%d", first, end)
 		}
-		pass.Reportf(start.Pos(), "comment at %s is not allowed: code must describe itself, so delete the comment or rename the code until it needs none; only tool directives such as //go:build or //nolint are allowed", lines)
+		if marked {
+			pass.Reportf(start.Pos(), "comment at %s is not allowed: it has the skip-lint marker but no link to the user's approval, and a comment needs the user's explicit approval; write the marker as // skip-lint: https://github.com/OWNER/REPO/issues/N#issuecomment-ID using the link to the comment where the user approved this exact comment", lines)
+		} else {
+			pass.Reportf(start.Pos(), "comment at %s is not allowed: code must describe itself, so delete the comment or rename the code until it needs none; a comment needs the user's explicit approval, recorded as // skip-lint: <link to the user's approving comment> in the same comment; only tool directives such as //go:build or //nolint are allowed otherwise", lines)
+		}
 		start, last = nil, nil
 	}
 	for _, comment := range group.List {
