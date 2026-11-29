@@ -58,7 +58,7 @@ jobs:
           cat lint.log
           grep -q 'comment at line 5 is not allowed' lint.log
           grep -q 'README files are not allowed.*README.md, docs/readme.txt' lint.log
-          test "$(grep -c 'is not allowed' lint.log)" = 2
+          test "$(grep -c 'not allowed' lint.log)" = 2
           cd "$RUNNER_TEMP/consumer"
           go get "github.com/rdpetrusek/go-linters@${LINTER_REVISION}"
           mkdir -p cmd/check
