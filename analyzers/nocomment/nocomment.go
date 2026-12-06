@@ -42,9 +42,11 @@ func isNolintDirective(body string) bool {
 	if !strings.HasPrefix(body, "nolint:") {
 		return false
 	}
-	for _, part := range strings.FieldsFunc(strings.TrimPrefix(body, "nolint:"), func(r rune) bool {
-		return r == ',' || unicode.IsSpace(r)
-	}) {
+	names := strings.TrimPrefix(body, "nolint:")
+	if i := strings.IndexAny(names, " \t"); i >= 0 {
+		names = names[:i]
+	}
+	for _, part := range strings.Split(names, ",") {
 		if part == "nodocs" || part == "nocomment" {
 			return false
 		}

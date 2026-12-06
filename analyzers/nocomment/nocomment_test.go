@@ -45,6 +45,7 @@ func TestRun(t *testing.T) {
 		{"line directive", "sample.go", "package sample\n\n//line other.go:10\nfunc F() {}\n", nil},
 		{"cgo export", "sample.go", "package sample\n\n//export F\nfunc F() {}\n", nil},
 		{"nolint", "sample.go", "package sample\n\nvar X = 1 //nolint:unused\n", nil},
+		{"nolint explanation can mention this analyzer", "sample.go", "package sample\n\nvar X = 1 //nolint:unused // retained for nodocs integration\n", nil},
 		{"bare nolint", "sample.go", "package sample\n\nvar X = 1 //nolint\n", nil},
 		{"nolint nodocs is not a directive", "sample.go", "package sample\n\nvar X = 1 //nolint:nodocs\n", []int{3}},
 		{"nolint nocomment is not a directive", "sample.go", "package sample\n\nvar X = 1 //nolint:nocomment\n", []int{3}},
