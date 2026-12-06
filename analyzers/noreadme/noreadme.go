@@ -173,7 +173,7 @@ func run(pass *analysis.Pass) (any, error) {
 	if anchor == nil {
 		return nil, nil
 	}
-	position := pass.Fset.Position(anchor.Package)
+	position := pass.Fset.PositionFor(anchor.Package, false)
 	if position.Filename == "" {
 		return nil, nil
 	}

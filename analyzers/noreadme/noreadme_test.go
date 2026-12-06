@@ -34,6 +34,7 @@ func TestRun(t *testing.T) {
 		{"git ignores ignored directories", []string{"cache/README.md", "docs/README.md"}, []string{"docs/README.md"}},
 		{"deleted tracked readme is ignored", []string{"README.md"}, nil},
 		{"generated anchor does not hide real package", []string{"README.md"}, []string{"README.md"}},
+		{"line directive does not hide repository root", []string{"README.md"}, []string{"README.md"}},
 		{"claims reset for new analysis run", []string{"README.md"}, []string{"README.md"}},
 		{"no files", nil, nil},
 	}
@@ -69,7 +70,11 @@ func TestRun(t *testing.T) {
 				}
 			}
 			fset := token.NewFileSet()
-			file, err := parser.ParseFile(fset, filepath.Join(root, "x.go"), "package x\n", 0)
+			source := "package x\n"
+			if tc.name == "line directive does not hide repository root" {
+				source = "//line /virtual/source.go:1\npackage x\n"
+			}
+			file, err := parser.ParseFile(fset, filepath.Join(root, "x.go"), source, parser.ParseComments)
 			if err != nil {
 				t.Fatal(err)
 			}
