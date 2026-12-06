@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"golang.org/x/tools/go/analysis"
 )
@@ -20,22 +21,79 @@ var Analyzer = &analysis.Analyzer{
 }
 
 var directivePrefixes = []string{
-	"go:",
 	"line ",
 	"export ",
-	" +build ",
-	"nolint",
 	"lint:",
 	"revive:",
-	"#nosec",
-	" #nosec",
+}
+
+func hasWordBoundary(text, word string) bool {
+	if !strings.HasPrefix(text, word) {
+		return false
+	}
+	return len(text) == len(word) || text[len(word)] == ' ' || text[len(word)] == '\t'
+}
+
+func isNolintDirective(body string) bool {
+	if body == "nolint" {
+		return true
+	}
+	if !strings.HasPrefix(body, "nolint:") {
+		return false
+	}
+	for _, part := range strings.FieldsFunc(strings.TrimPrefix(body, "nolint:"), func(r rune) bool {
+		return r == ',' || unicode.IsSpace(r)
+	}) {
+		if part == "nodocs" || part == "nocomment" {
+			return false
+		}
+	}
+	return true
+}
+
+func blockCommentLines(text string) []string {
+	body := strings.TrimSpace(text)
+	if strings.HasPrefix(body, "//") {
+		body = strings.TrimPrefix(body, "//")
+	} else if strings.HasPrefix(body, "/*") {
+		body = strings.TrimPrefix(body, "/*")
+		body = strings.TrimSuffix(body, "*/")
+	}
+	lines := strings.Split(body, "\n")
+	for i, line := range lines {
+		line = strings.TrimSpace(line)
+		line = strings.TrimPrefix(line, "*")
+		lines[i] = strings.TrimSpace(line)
+	}
+	return lines
 }
 
 func isDirective(text string) bool {
 	if strings.HasPrefix(text, "/*") {
-		return strings.HasPrefix(text, "/*line ")
+		if strings.HasPrefix(text, "/*line ") {
+			return true
+		}
+		for _, line := range blockCommentLines(text) {
+			if hasWordBoundary(line, "#nosec") {
+				return true
+			}
+		}
+		return false
 	}
 	body := strings.TrimPrefix(text, "//")
+	if strings.HasPrefix(body, "go:") {
+		rest := strings.TrimPrefix(body, "go:")
+		return rest != "" && rest[0] != ' ' && rest[0] != '\t'
+	}
+	if trimmed := strings.TrimLeft(body, " \t"); hasWordBoundary(trimmed, "+build") {
+		return true
+	}
+	if isNolintDirective(body) {
+		return true
+	}
+	if hasWordBoundary(body, "#nosec") || hasWordBoundary(body, " #nosec") {
+		return true
+	}
 	for _, prefix := range directivePrefixes {
 		if strings.HasPrefix(body, prefix) {
 			return true
@@ -49,41 +107,54 @@ const marker = "skip-lint:"
 var approvalLink = regexp.MustCompile(`^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/(issues|pull)/[0-9]+#(issuecomment-[0-9]+|pullrequestreview-[0-9]+|discussion_r[0-9]+)$`)
 
 func markerFields(text string) ([]string, bool) {
-	body := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(text, "//"), "/*"), "*/"))
-	rest, found := strings.CutPrefix(body, marker)
-	if !found {
-		return nil, false
-	}
-	return strings.Fields(rest), true
-}
-
-func approvalState(group *ast.CommentGroup) (marked, approved bool) {
-	for _, comment := range group.List {
-		fields, found := markerFields(comment.Text)
-		if !found {
-			continue
-		}
-		marked = true
-		if len(fields) > 0 && approvalLink.MatchString(fields[0]) {
-			return true, true
+	for _, line := range blockCommentLines(text) {
+		rest, found := strings.CutPrefix(line, marker)
+		if found {
+			return strings.Fields(rest), true
 		}
 	}
-	return marked, false
+	return nil, false
 }
 
-func commentBody(text string) string {
-	text = strings.TrimPrefix(text, "//")
-	text = strings.TrimPrefix(text, "/*")
-	return strings.ToLower(strings.TrimSpace(text))
+func isApproved(fields []string) bool {
+	return len(fields) > 0 && approvalLink.MatchString(fields[0])
+}
+
+func isExampleName(name string) bool {
+	suffix := strings.TrimPrefix(name, "Example")
+	return suffix == "" || (suffix != "" && unicode.IsUpper([]rune(suffix)[0]))
+}
+
+func isExampleFunction(d *ast.FuncDecl) bool {
+	if d.Body == nil || d.Recv != nil || !strings.HasPrefix(d.Name.Name, "Example") || !isExampleName(d.Name.Name) {
+		return false
+	}
+	if d.Type.Params != nil && len(d.Type.Params.List) != 0 {
+		return false
+	}
+	return d.Type.Results == nil || len(d.Type.Results.List) == 0
 }
 
 func isExampleOutput(group *ast.CommentGroup) bool {
-	body := commentBody(group.List[0].Text)
-	return strings.HasPrefix(body, "output:") || strings.HasPrefix(body, "unordered output:")
+	if group == nil || len(group.List) == 0 {
+		return false
+	}
+	for _, line := range blockCommentLines(group.List[0].Text) {
+		body := strings.ToLower(line)
+		if body == "" {
+			continue
+		}
+		return strings.HasPrefix(body, "output:") || strings.HasPrefix(body, "unordered output:")
+	}
+	return false
 }
 
 func exemptGroups(pass *analysis.Pass, file *ast.File) map[*ast.CommentGroup]bool {
 	exempt := map[*ast.CommentGroup]bool{}
+	fileName := ""
+	if pass.Fset != nil {
+		fileName = pass.Fset.Position(file.Pos()).Filename
+	}
 	for _, decl := range file.Decls {
 		switch d := decl.(type) {
 		case *ast.GenDecl:
@@ -97,7 +168,7 @@ func exemptGroups(pass *analysis.Pass, file *ast.File) map[*ast.CommentGroup]boo
 				}
 			}
 		case *ast.FuncDecl:
-			if d.Body == nil || !strings.HasPrefix(d.Name.Name, "Example") || !strings.HasSuffix(pass.Fset.File(file.Pos()).Name(), "_test.go") {
+			if !isExampleFunction(d) || !strings.HasSuffix(fileName, "_test.go") {
 				continue
 			}
 			for _, group := range file.Comments {
@@ -111,6 +182,9 @@ func exemptGroups(pass *analysis.Pass, file *ast.File) map[*ast.CommentGroup]boo
 }
 
 func run(pass *analysis.Pass) (any, error) {
+	if pass.Fset == nil {
+		return nil, nil
+	}
 	for _, file := range pass.Files {
 		if ast.IsGenerated(file) {
 			continue
@@ -120,18 +194,15 @@ func run(pass *analysis.Pass) (any, error) {
 			if exempt[group] {
 				continue
 			}
-			marked, approved := approvalState(group)
-			if approved {
-				continue
-			}
-			reportRuns(pass, group, marked)
+			reportRuns(pass, group)
 		}
 	}
 	return nil, nil
 }
 
-func reportRuns(pass *analysis.Pass, group *ast.CommentGroup, marked bool) {
+func reportRuns(pass *analysis.Pass, group *ast.CommentGroup) {
 	var start, last *ast.Comment
+	marked, approved := false, false
 	flush := func() {
 		if start == nil {
 			return
@@ -142,12 +213,15 @@ func reportRuns(pass *analysis.Pass, group *ast.CommentGroup, marked bool) {
 		if end > first {
 			lines = fmt.Sprintf("lines %d-%d", first, end)
 		}
-		if marked {
-			pass.Reportf(start.Pos(), "comment at %s is not allowed: it has the skip-lint marker but no link to the user's approval, and a comment needs the user's explicit approval; write the marker as // skip-lint: https://github.com/OWNER/REPO/issues/N#issuecomment-ID using the link to the comment where the user approved this exact comment", lines)
-		} else {
-			pass.Reportf(start.Pos(), "comment at %s is not allowed: code must describe itself, so delete the comment or rename the code until it needs none; a comment needs the user's explicit approval, recorded as // skip-lint: <link to the user's approving comment> in the same comment; only tool directives such as //go:build or //nolint are allowed otherwise", lines)
+		if !approved {
+			if marked {
+				pass.Reportf(start.Pos(), "comment at %s is not allowed: it has the skip-lint marker but no link to the user's approval, and a comment needs the user's explicit approval; write the marker as // skip-lint: https://github.com/OWNER/REPO/issues/N#issuecomment-ID using the link to the comment where the user approved this exact comment", lines)
+			} else {
+				pass.Reportf(start.Pos(), "comment at %s is not allowed: code must describe itself, so delete the comment or rename the code until it needs none; a comment needs the user's explicit approval, recorded as // skip-lint: <link to the user's approving comment> in the same comment; only tool directives such as //go:build or //nolint are allowed otherwise", lines)
+			}
 		}
 		start, last = nil, nil
+		marked, approved = false, false
 	}
 	for _, comment := range group.List {
 		if isDirective(comment.Text) {
@@ -158,6 +232,10 @@ func reportRuns(pass *analysis.Pass, group *ast.CommentGroup, marked bool) {
 			start = comment
 		}
 		last = comment
+		if fields, found := markerFields(comment.Text); found {
+			marked = true
+			approved = isApproved(fields)
+		}
 	}
 	flush()
 }

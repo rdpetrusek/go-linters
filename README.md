@@ -92,10 +92,10 @@ the others.
 unbroken run of comment lines, with its line numbers. Only text that tools read
 is exempt:
 
-- `//go:` directives (`go:build`, `go:generate`, `go:embed`, `go:noinline`, `go:linkname` and the rest)
-- legacy `// +build` constraints
+- `//go:` directives (`go:build`, `go:generate`, `go:embed`, `go:noinline`, `go:linkname` and the rest); `//go: prose` is not a directive
+- legacy `// +build` constraints, including the tabbed form used by older generators
 - `//line` and `/*line` directives, and cgo `//export`
-- lint suppressions and directives: `//nolint` (no space after `//`), `//lint:`, `//revive:`, `#nosec`
+- lint suppressions and directives: `//nolint` and `//nolint:<other-linter>` (no space after `//`), `//lint:`, `//revive:`, and line or block `#nosec`; `//nolint:nodocs`, `//nolint:nocomment`, and `//nolint` followed by prose are not exemptions because they would bypass this rule
 - the cgo preamble comment directly before `import "C"`
 - `// Output:` and `// Unordered output:` comments inside `Example` functions in `_test.go` files
 - every comment in a generated file (`// Code generated ... DO NOT EDIT.` before the package clause)
@@ -118,11 +118,14 @@ says the comment needs the user's explicit approval.
 
 `noreadme` reports every file named `README` or `README.<anything>`, in any case
 and any folder of the repository (the directory holding `.git`, else the Go
-module root), except under `.git`, `node_modules` and `vendor`. It reports once
-per run, on the first Go package analyzed, listing every README path, because
-golangci-lint drops findings that point at non-Go files. golangci-lint caches
-results per Go package, so a README added without any Go change may not be seen
-until `golangci-lint cache clean` or a fresh CI checkout.
+module root). In a Git repository it uses Git's tracked/untracked file list, so
+Git-ignored directories and nested worktrees are excluded; the fallback walk
+also excludes `.git`, `node_modules`, and `vendor`. It reports once per
+analysis load, on a non-generated Go package, listing every README path,
+because golangci-lint drops findings that point at non-Go files. A later
+analysis load can report the same repository again. golangci-lint caches results
+per Go package, so a README added without any Go change may not be seen until
+`golangci-lint cache clean` or a fresh CI checkout.
 
 ## Use with other Go analysis tools
 
