@@ -160,7 +160,7 @@ func exemptGroups(pass *analysis.Pass, file *ast.File) map[*ast.CommentGroup]boo
 	exempt := map[*ast.CommentGroup]bool{}
 	fileName := ""
 	if pass.Fset != nil {
-		fileName = pass.Fset.Position(file.Pos()).Filename
+		fileName = pass.Fset.PositionFor(file.Pos(), false).Filename
 	}
 	for _, decl := range file.Decls {
 		switch d := decl.(type) {
