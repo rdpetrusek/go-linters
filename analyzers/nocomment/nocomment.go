@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/tools/go/analysis"
 )
@@ -122,7 +123,13 @@ func isApproved(fields []string) bool {
 
 func isExampleName(name string) bool {
 	suffix := strings.TrimPrefix(name, "Example")
-	return suffix == "" || (suffix != "" && unicode.IsUpper([]rune(suffix)[0]))
+	if suffix == "" {
+		return true
+	}
+	// Match go/doc's isTest rule: an Example suffix is valid when its
+	// boundary is not a lower-case letter, which includes Example_suffix.
+	r, _ := utf8.DecodeRuneInString(suffix)
+	return !unicode.IsLower(r)
 }
 
 func isExampleFunction(d *ast.FuncDecl) bool {

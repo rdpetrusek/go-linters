@@ -120,6 +120,9 @@ func gitReadmes(root string) ([]string, bool) {
 		if isSkippedPath(root, filepath.Join(root, rel)) || nestedWorktree(root, rel) {
 			continue
 		}
+		if _, err := os.Lstat(filepath.Join(root, rel)); err != nil {
+			continue
+		}
 		if isReadme(filepath.Base(rel)) {
 			found = append(found, filepath.ToSlash(rel))
 		}
